@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tablero de Indicaciones</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* Custom Scrollbar for horizontal board scrolling */
+        .board-scroll::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        .board-scroll::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 9999px;
+        }
+        .board-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .board-scroll::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Title & Live Status -->
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm shrink-0">
+                    <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-xl font-bold text-slate-900 truncate">Tablero de Indicaciones</h1>
+                        <span id="live-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            En vivo
+                        </span>
+                    </div>
+                    <p id="last-updated-global" class="text-xs text-slate-500 hidden sm:block">Sincronizado en tiempo real</p>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="config-btn" type="button" class="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 active:scale-95 transition" title="Configurar conexión en la nube para GitHub">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                    <span class="hidden md:inline">Nube</span>
+                </button>
+                <button id="share-btn" type="button" class="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 active:scale-95 transition">
+                    <i data-lucide="share-2" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Compartir</span>
+                </button>
+                <button id="add-column-btn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 shadow-sm active:scale-95 transition">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Agregar columna</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Board Area -->
+    <main class="flex-1 overflow-hidden flex flex-col">
+        <!-- Loading State -->
+        <div id="loading-state" class="flex-1 flex flex-col items-center justify-center p-8 text-slate-500">
+            <i data-lucide="loader-2" class="w-8 h-8 animate-spin text-indigo-600 mb-3"></i>
+            <p class="text-sm font-medium">Conectando con el tablero en vivo...</p>
+        </div>
+
+        <!-- Columns Container -->
+        <div id="board-container" class="hidden flex-1 overflow-x-auto board-scroll p-4 sm:p-6">
+            <div id="columns-wrapper" class="flex flex-col md:flex-row gap-5 items-stretch md:items-start min-h-full pb-4">
+                <!-- Columns will be dynamically rendered here -->
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal: Add / Edit Column -->
+    <div id="column-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden transform transition-all">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 id="column-modal-title" class="text-lg font-bold text-slate-900">Nueva columna</h2>
+                <button type="button" onclick="closeModal('column-modal')" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="column-form" class="p-6 space-y-5">
+                <input type="hidden" id="column-id-input">
+                <div>
+                    <label for="column-title-input" class="block text-sm font-semibold text-slate-700 mb-1.5">Nombre de la columna</label>
+                    <input type="text" id="column-title-input" required placeholder="Ej: Siempre se puede hacer" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">Color de acento</label>
+                    <div id="color-picker" class="flex flex-wrap gap-3">
+                        <!-- Color options populated via JS -->
+                    </div>
+                </div>
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" onclick="closeModal('column-modal')" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Cloud Configuration for GitHub -->
+    <div id="config-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden transform transition-all">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 class="text-lg font-bold text-slate-900">Sincronización en la nube (GitHub)</h2>
+                <button type="button" onclick="closeModal('config-modal')" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="config-form" class="p-6 space-y-4">
+                <p class="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
+                    Para que todos vean los mismos cambios en tiempo real desde cualquier dispositivo en <strong>GitHub Pages</strong>, pega aquí la configuración JSON de tu proyecto de Firebase (Firestore) o usa un <strong>ID de sala</strong> compartido. Si lo dejas vacío, funcionará guardando en este navegador.
+                </p>
+                <div>
+                    <label for="room-id-input" class="block text-sm font-semibold text-slate-700 mb-1">ID de tablero / sala</label>
+                    <input type="text" id="room-id-input" placeholder="Ej: tablero-aseo-principal" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div>
+                    <label for="firebase-config-input" class="block text-sm font-semibold text-slate-700 mb-1">Configuración JSON de Firebase (opcional)</label>
+                    <textarea id="firebase-config-input" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full px-3.5 py-2 text-xs font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"></textarea>
+                </div>
+                <div class="flex items-center justify-between gap-3 pt-2">
+                    <button type="button" id="reset-config-btn" class="px-3.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-xl transition">Restablecer local</button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeModal('config-modal')" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+                        <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">Conectar y guardar</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Confirm Delete (Custom replacement for confirm()) -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center space-y-4">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+                <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 id="confirm-title" class="text-lg font-bold text-slate-900">¿Estás seguro?</h3>
+                <p id="confirm-message" class="text-sm text-slate-500 mt-1">Esta acción no se puede deshacer.</p>
+            </div>
+            <div class="flex items-center justify-center gap-3 pt-2">
+                <button type="button" onclick="closeModal('confirm-modal')" class="flex-1 px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+                <button type="button" id="confirm-ok-btn" class="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-sm transition">Eliminar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5">
+            <i id="toast-icon" data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+            <span id="toast-message">Enlace copiado</span>
+        </div>
+    </div>
+
+    <!-- Firebase SDK & Application Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Environment globals & GitHub fallback storage keys
+        const STORAGE_CONFIG_KEY = 'tablero_indicaciones_github_config_v1';
+        const STORAGE_LOCAL_DATA_KEY = 'tablero_indicaciones_local_data_v1';
+
+        function loadSavedClientConfig() {
+            try {
+                const raw = window.localStorage.getItem(STORAGE_CONFIG_KEY);
+                return raw ? JSON.parse(raw) : {};
+            } catch (_) {
+                return {};
+            }
+        }
+
+        const savedClientConfig = loadSavedClientConfig();
+
+        let appId = typeof __app_id !== 'undefined' && __app_id
+            ? __app_id
+            : (savedClientConfig.roomId || new URLSearchParams(window.location.search).get('sala') || 'tablero-indicaciones-github');
+
+        function resolveFirebaseConfig() {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                try {
+                    return JSON.parse(__firebase_config);
+                } catch (_) {}
+            }
+            if (savedClientConfig.firebaseConfig && typeof savedClientConfig.firebaseConfig === 'object') {
+                return savedClientConfig.firebaseConfig;
+            }
+            return null;
+        }
+
+        let firebaseConfig = resolveFirebaseConfig();
+        let isCloudEnabled = Boolean(firebaseConfig && firebaseConfig.apiKey && firebaseConfig.projectId);
+
+        // Initialize Firebase only when valid cloud credentials are present
+        let app = null;
+        let auth = null;
+        let db = null;
+        let columnsColRef = null;
+        let notesColRef = null;
+
+        function initCloudReferences() {
+            if (!isCloudEnabled) return false;
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                columnsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'columns');
+                notesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'notes');
+                return true;
+            } catch (err) {
+                console.error('Error inicializando Firebase:', err);
+                isCloudEnabled = false;
+                return false;
+            }
+        }
+
+        initCloudReferences();
+
+        // Color Palette Configuration
+        const COLOR_THEMES = {
+            emerald: { label: 'Verde', bg: 'bg-emerald-500', softBg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', ring: 'ring-emerald-500' },
+            rose:    { label: 'Rojo', bg: 'bg-rose-500', softBg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200', ring: 'ring-rose-500' },
+            indigo:  { label: 'Índigo', bg: 'bg-indigo-500', softBg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-200', ring: 'ring-indigo-500' },
+            amber:   { label: 'Ámbar', bg: 'bg-amber-500', softBg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', ring: 'ring-amber-500' },
+            sky:     { label: 'Azul', bg: 'bg-sky-500', softBg: 'bg-sky-50', text: 'text-sky-700', border: 'border-sky-200', ring: 'ring-sky-500' },
+            purple:  { label: 'Morado', bg: 'bg-purple-500', softBg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200', ring: 'ring-purple-500' }
+        };
+
+        // App State
+        let currentUser = null;
+        let columnsData = [];
+        let notesData = [];
+        let selectedColor = 'emerald';
+        let editingNoteId = null;
+        let pendingConfirmAction = null;
+
+        // Local Storage Fallback Helpers (for standalone GitHub Pages deployment)
+        function readLocalBoard() {
+            try {
+                const raw = window.localStorage.getItem(STORAGE_LOCAL_DATA_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                return {
+                    columns: Array.isArray(parsed.columns) ? parsed.columns : [],
+                    notes: Array.isArray(parsed.notes) ? parsed.notes : []
+                };
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function writeLocalBoard(cols, notes) {
+            try {
+                window.localStorage.setItem(STORAGE_LOCAL_DATA_KEY, JSON.stringify({
+                    columns: cols,
+                    notes: notes,
+                    updatedAt: Date.now()
+                }));
+            } catch (_) {}
+        }
+
+        function syncLocalAndRender() {
+            writeLocalBoard(columnsData, notesData);
+            updateGlobalTimestamp();
+            renderBoard();
+        }
+
+        // UI Helpers
+        window.closeModal = (id) => {
+            document.getElementById(id).classList.add('hidden');
+        };
+
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-message');
+            const iconEl = document.getElementById('toast-icon');
+            msgEl.textContent = message;
+            iconEl.setAttribute('data-lucide', isError ? 'alert-circle' : 'check-circle-2');
+            iconEl.className = isError ? 'w-4 h-4 text-rose-400' : 'w-4 h-4 text-emerald-400';
+            lucide.createIcons();
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            pendingConfirmAction = onConfirm;
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        document.getElementById('confirm-ok-btn').addEventListener('click', async () => {
+            if (pendingConfirmAction) {
+                await pendingConfirmAction();
+                pendingConfirmAction = null;
+            }
+            closeModal('confirm-modal');
+        });
+
+        function formatTimestamp(ts) {
+            if (!ts) return 'Recién agregado';
+            const date = new Date(ts);
+            return date.toLocaleString('es-ES', {
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Render Color Picker in Column Modal
+        function renderColorPicker() {
+            const container = document.getElementById('color-picker');
+            container.innerHTML = Object.entries(COLOR_THEMES).map(([key, theme]) => `
+                <button type="button" data-color="${key}" class="w-9 h-9 rounded-full ${theme.bg} transition transform hover:scale-110 focus:outline-none ${selectedColor === key ? 'ring-2 ring-offset-2 ' + theme.ring : 'opacity-80 hover:opacity-100'}" title="${theme.label}"></button>
+            `).join('');
+
+            container.querySelectorAll('button').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    selectedColor = btn.dataset.color;
+                    renderColorPicker();
+                });
+            });
+        }
+
+        // Open Column Modal for Create or Edit
+        function openColumnModal(col = null) {
+            const modal = document.getElementById('column-modal');
+            const titleEl = document.getElementById('column-modal-title');
+            const idInput = document.getElementById('column-id-input');
+            const nameInput = document.getElementById('column-title-input');
+
+            if (col) {
+                titleEl.textContent = 'Editar columna';
+                idInput.value = col.id;
+                nameInput.value = col.title;
+                selectedColor = col.color || 'indigo';
+            } else {
+                titleEl.textContent = 'Nueva columna';
+                idInput.value = '';
+                nameInput.value = '';
+                selectedColor = 'indigo';
+            }
+            renderColorPicker();
+            modal.classList.remove('hidden');
+            setTimeout(() => nameInput.focus(), 100);
+        }
+
+        // Handle Column Form Submit
+        document.getElementById('column-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (isCloudEnabled && !currentUser) return;
+            const id = document.getElementById('column-id-input').value;
+            const title = document.getElementById('column-title-input').value.trim();
+            if (!title) return;
+
+            try {
+                if (id) {
+                    if (isCloudEnabled) {
+                        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'columns', id), {
+                            title,
+                            color: selectedColor,
+                            updatedAt: Date.now()
+                        });
+                    } else {
+                        columnsData = columnsData.map(c => c.id === id ? { ...c, title, color: selectedColor, updatedAt: Date.now() } : c);
+                        syncLocalAndRender();
+                    }
+                    showToast('Columna actualizada');
+                } else {
+                    const maxOrder = columnsData.reduce((max, c) => Math.max(max, c.order || 0), 0);
+                    const now = Date.now();
+                    if (isCloudEnabled) {
+                        await addDoc(columnsColRef, {
+                            title,
+                            color: selectedColor,
+                            order: maxOrder + 1,
+                            createdAt: now,
+                            updatedAt: now
+                        });
+                    } else {
+                        columnsData.push({
+                            id: 'col-' + now + '-' + Math.random().toString(36).slice(2, 6),
+                            title,
+                            color: selectedColor,
+                            order: maxOrder + 1,
+                            createdAt: now,
+                            updatedAt: now
+                        });
+                        syncLocalAndRender();
+                    }
+                    showToast('Columna agregada');
+                }
+                closeModal('column-modal');
+            } catch (err) {
+                console.error(err);
+                showToast('Error al guardar la columna', true);
+            }
+        });
+
+        // Cloud Configuration Modal Handlers
+        document.getElementById('config-btn').addEventListener('click', () => {
+            const current = loadSavedClientConfig();
+            document.getElementById('room-id-input').value = current.roomId || appId;
+            document.getElementById('firebase-config-input').value = current.firebaseConfig
+                ? JSON.stringify(current.firebaseConfig, null, 2)
+                : '';
+            document.getElementById('config-modal').classList.remove('hidden');
+        });
+
+        document.getElementById('config-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const roomId = document.getElementById('room-id-input').value.trim() || 'tablero-indicaciones-github';
+            const rawJson = document.getElementById('firebase-config-input').value.trim();
+
+            let parsedConfig = null;
+            if (rawJson) {
+                try {
+                    parsedConfig = JSON.parse(rawJson);
+                } catch (_) {
+                    showToast('El JSON de Firebase no es válido', true);
+                    return;
+                }
+            }
+
+            try {
+                window.localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify({
+                    roomId,
+                    firebaseConfig: parsedConfig
+                }));
+                showToast('Configuración guardada. Recargando...');
+                setTimeout(() => window.location.reload(), 500);
+            } catch (_) {
+                showToast('No se pudo guardar la configuración', true);
+            }
+        });
+
+        document.getElementById('reset-config-btn').addEventListener('click', () => {
+            try {
+                window.localStorage.removeItem(STORAGE_CONFIG_KEY);
+                showToast('Configuración restablecida. Recargando...');
+                setTimeout(() => window.location.reload(), 500);
+            } catch (_) {}
+        });
+
+        // Header Buttons
+        document.getElementById('add-column-btn').addEventListener('click', () => openColumnModal());
+
+        document.getElementById('share-btn').addEventListener('click', () => {
+            const url = new URL(window.location.href);
+            url.searchParams.set('sala', appId);
+            const shareUrl = url.toString();
+            const tempInput = document.createElement('input');
+            tempInput.value = shareUrl;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast('Enlace del tablero copiado');
+        });
+
+        // Seed Initial Data (Only if database or local store is empty)
+        async function seedInitialDataIfEmpty() {
+            const now = Date.now();
+            const defaultColumns = [
+                { id: 'seed-col-1', title: 'Qué se puede hacer', color: 'emerald', order: 1, createdAt: now, updatedAt: now },
+                { id: 'seed-col-2', title: 'No se puede hacer hoy', color: 'rose', order: 2, createdAt: now, updatedAt: now }
+            ];
+            const defaultNotes = [
+                { id: 'seed-note-1', columnId: 'seed-col-1', text: 'Hoy se puede sacar la basura', createdAt: now, updatedAt: now },
+                { id: 'seed-note-2', columnId: 'seed-col-1', text: 'Se hace la limpieza general normal', createdAt: now + 10, updatedAt: now + 10 },
+                { id: 'seed-note-3', columnId: 'seed-col-2', text: 'Hoy los de la mañana no tienen que hacer el aseo', createdAt: now + 20, updatedAt: now + 20 },
+                { id: 'seed-note-4', columnId: 'seed-col-2', text: 'No se pueden hacer asistencias de aseo', createdAt: now + 30, updatedAt: now + 30 }
+            ];
+
+            if (!isCloudEnabled) {
+                const existing = readLocalBoard();
+                if (existing && existing.columns.length > 0) {
+                    columnsData = existing.columns;
+                    notesData = existing.notes;
+                } else {
+                    columnsData = defaultColumns;
+                    notesData = defaultNotes;
+                    writeLocalBoard(columnsData, notesData);
+                }
+                return;
+            }
+
+            const snapshot = await getDocs(columnsColRef);
+            if (!snapshot.empty) return;
+
+            const col1Ref = await addDoc(columnsColRef, {
+                title: 'Qué se puede hacer',
+                color: 'emerald',
+                order: 1,
+                createdAt: now,
+                updatedAt: now
+            });
+            const col2Ref = await addDoc(columnsColRef, {
+                title: 'No se puede hacer hoy',
+                color: 'rose',
+                order: 2,
+                createdAt: now,
+                updatedAt: now
+            });
+
+            await addDoc(notesColRef, {
+                columnId: col1Ref.id,
+                text: 'Hoy se puede sacar la basura',
+                createdAt: now,
+                updatedAt: now
+            });
+            await addDoc(notesColRef, {
+                columnId: col1Ref.id,
+                text: 'Se hace la limpieza general normal',
+                createdAt: now + 10,
+                updatedAt: now + 10
+            });
+            await addDoc(notesColRef, {
+                columnId: col2Ref.id,
+                text: 'Hoy los de la mañana no tienen que hacer el aseo',
+                createdAt: now + 20,
+                updatedAt: now + 20
+            });
+            await addDoc(notesColRef, {
+                columnId: col2Ref.id,
+                text: 'No se pueden hacer asistencias de aseo',
+                createdAt: now + 30,
+                updatedAt: now + 30
+            });
+        }
+
+        // Main Render Function
+        function renderBoard() {
+            const wrapper = document.getElementById('columns-wrapper');
+            const loading = document.getElementById('loading-state');
+            const container = document.getElementById('board-container');
+
+            loading.classList.add('hidden');
+            container.classList.remove('hidden');
+
+            // Sort columns by order in memory
+            const sortedCols = [...columnsData].sort((a, b) => (a.order || 0) - (b.order || 0));
+
+            if (sortedCols.length === 0) {
+                wrapper.innerHTML = `
+                    <div class="w-full py-16 text-center bg-white rounded-2xl border border-dashed border-slate-300">
+                        <p class="text-slate-500 text-sm mb-3">Aún no hay columnas en el tablero.</p>
+                        <button type="button" onclick="document.getElementById('add-column-btn').click()" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition">Crear primera columna</button>
+                    </div>
+                `;
+                return;
+            }
+
+            wrapper.innerHTML = sortedCols.map(col => {
+                const theme = COLOR_THEMES[col.color] || COLOR_THEMES.indigo;
+                // Filter and sort notes for this column in memory
+                const colNotes = notesData
+                    .filter(n => n.columnId === col.id)
+                    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+                return `
+                <section class="w-full md:w-96 md:min-w-[340px] flex-shrink-0 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+                    <!-- Colored Top Accent Bar -->
+                    <div class="h-1.5 w-full ${theme.bg}"></div>
+
+                    <!-- Column Header -->
+                    <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 ${theme.softBg}/40">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <h2 class="font-bold text-slate-900 text-base truncate" title="${escapeHtml(col.title)}">${escapeHtml(col.title)}</h2>
+                            <span class="px-2 py-0.5 text-xs font-semibold rounded-full ${theme.softBg} ${theme.text} shrink-0">${colNotes.length}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" data-edit-col="${col.id}" class="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition" title="Editar columna">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                            <button type="button" data-delete-col="${col.id}" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Eliminar columna">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Notes List -->
+                    <div class="p-3.5 space-y-3 flex-1 overflow-y-auto max-h-[60vh]">
+                        ${colNotes.length === 0 ? `
+                            <p class="text-xs text-slate-400 text-center py-6 italic">Sin indicaciones todavía. Escribe la primera abajo.</p>
+                        ` : colNotes.map(note => {
+                            if (editingNoteId === note.id) {
+                                return `
+                                <div class="bg-white border-2 ${theme.border} rounded-xl p-3 shadow-sm space-y-2">
+                                    <textarea id="edit-textarea-${note.id}" rows="4" class="w-full text-sm text-slate-800 border border-slate-200 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y">${escapeHtml(note.text)}</textarea>
+                                    <div class="flex items-center justify-end gap-2">
+                                        <button type="button" data-cancel-edit class="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">Cancelar</button>
+                                        <button type="button" data-save-note="${note.id}" class="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition">Guardar</button>
+                                    </div>
+                                </div>
+                                `;
+                            }
+                            return `
+                            <article class="group bg-slate-50 hover:bg-white border border-slate-200/80 hover:border-slate-300 rounded-xl p-3.5 transition shadow-sm">
+                                <p class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">${escapeHtml(note.text)}</p>
+                                <div class="mt-3 pt-2 border-t border-slate-200/60 flex items-center justify-between gap-2">
+                                    <span class="text-[11px] text-slate-400 flex items-center gap-1">
+                                        <i data-lucide="clock" class="w-3 h-3"></i>
+                                        ${formatTimestamp(note.updatedAt || note.createdAt)}
+                                    </span>
+                                    <div class="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                                        <button type="button" data-edit-note="${note.id}" class="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition" title="Editar indicación">
+                                            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                        </button>
+                                        <button type="button" data-delete-note="${note.id}" class="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition" title="Eliminar indicación">
+                                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </article>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <!-- Add New Note Area -->
+                    <div class="p-3.5 bg-slate-50 border-t border-slate-100">
+                        <form data-add-note-form="${col.id}" class="space-y-2">
+                            <textarea name="noteText" rows="3" placeholder="Escribe una indicación larga aquí..." required class="w-full text-sm px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-y"></textarea>
+                            <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white ${theme.bg} hover:opacity-90 rounded-xl shadow-sm transition">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                Agregar indicación
+                            </button>
+                        </form>
+                    </div>
+                </section>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+            bindDynamicEvents();
+        }
+
+        // Bind Events to Dynamically Created Elements
+        function bindDynamicEvents() {
+            // Edit Column
+            document.querySelectorAll('[data-edit-col]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const col = columnsData.find(c => c.id === btn.dataset.editCol);
+                    if (col) openColumnModal(col);
+                });
+            });
+
+            // Delete Column
+            document.querySelectorAll('[data-delete-col]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const colId = btn.dataset.deleteCol;
+                    const col = columnsData.find(c => c.id === colId);
+                    if (!col) return;
+                    openConfirmModal(
+                        `Eliminar "${col.title}"`,
+                        'Se eliminará esta columna y todas las indicaciones que contiene.',
+                        async () => {
+                            try {
+                                if (isCloudEnabled) {
+                                    const colNotes = notesData.filter(n => n.columnId === colId);
+                                    for (const note of colNotes) {
+                                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'notes', note.id));
+                                    }
+                                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'columns', colId));
+                                } else {
+                                    columnsData = columnsData.filter(c => c.id !== colId);
+                                    notesData = notesData.filter(n => n.columnId !== colId);
+                                    syncLocalAndRender();
+                                }
+                                showToast('Columna eliminada');
+                            } catch (err) {
+                                console.error(err);
+                                showToast('Error al eliminar columna', true);
+                            }
+                        }
+                    );
+                });
+            });
+
+            // Add Note
+            document.querySelectorAll('[data-add-note-form]').forEach(form => {
+                form.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    if (isCloudEnabled && !currentUser) return;
+                    const columnId = form.dataset.addNoteForm;
+                    const textarea = form.querySelector('textarea');
+                    const text = textarea.value.trim();
+                    if (!text) return;
+
+                    try {
+                        textarea.disabled = true;
+                        const now = Date.now();
+                        if (isCloudEnabled) {
+                            await addDoc(notesColRef, {
+                                columnId,
+                                text,
+                                createdAt: now,
+                                updatedAt: now
+                            });
+                        } else {
+                            notesData.push({
+                                id: 'note-' + now + '-' + Math.random().toString(36).slice(2, 6),
+                                columnId,
+                                text,
+                                createdAt: now,
+                                updatedAt: now
+                            });
+                            syncLocalAndRender();
+                        }
+                        textarea.value = '';
+                        showToast('Indicación agregada');
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Error al agregar indicación', true);
+                    } finally {
+                        textarea.disabled = false;
+                    }
+                });
+            });
+
+            // Start Edit Note
+            document.querySelectorAll('[data-edit-note]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    editingNoteId = btn.dataset.editNote;
+                    renderBoard();
+                    const el = document.getElementById(`edit-textarea-${editingNoteId}`);
+                    if (el) {
+                        el.focus();
+                        el.setSelectionRange(el.value.length, el.value.length);
+                    }
+                });
+            });
+
+            // Cancel Edit Note
+            document.querySelectorAll('[data-cancel-edit]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    editingNoteId = null;
+                    renderBoard();
+                });
+            });
+
+            // Save Edited Note
+            document.querySelectorAll('[data-save-note]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const noteId = btn.dataset.saveNote;
+                    const textarea = document.getElementById(`edit-textarea-${noteId}`);
+                    const newText = textarea.value.trim();
+                    if (!newText) return;
+
+                    try {
+                        const now = Date.now();
+                        if (isCloudEnabled) {
+                            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'notes', noteId), {
+                                text: newText,
+                                updatedAt: now
+                            });
+                        } else {
+                            notesData = notesData.map(n => n.id === noteId ? { ...n, text: newText, updatedAt: now } : n);
+                            syncLocalAndRender();
+                        }
+                        editingNoteId = null;
+                        showToast('Indicación actualizada');
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Error al actualizar', true);
+                    }
+                });
+            });
+
+            // Delete Note
+            document.querySelectorAll('[data-delete-note]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const noteId = btn.dataset.deleteNote;
+                    openConfirmModal(
+                        'Eliminar indicación',
+                        '¿Deseas borrar esta indicación del tablero?',
+                        async () => {
+                            try {
+                                if (isCloudEnabled) {
+                                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'notes', noteId));
+                                } else {
+                                    notesData = notesData.filter(n => n.id !== noteId);
+                                    syncLocalAndRender();
+                                }
+                                showToast('Indicación eliminada');
+                            } catch (err) {
+                                console.error(err);
+                                showToast('Error al eliminar', true);
+                            }
+                        }
+                    );
+                });
+            });
+        }
+
+        // Update Global Timestamp Label
+        function updateGlobalTimestamp() {
+            const el = document.getElementById('last-updated-global');
+            const nowStr = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+            const modeLabel = isCloudEnabled ? `Nube activa (Sala: ${appId})` : 'Modo local en este dispositivo (configura "Nube" para multi-dispositivo)';
+            el.textContent = `${modeLabel} · ${nowStr}`;
+        }
+
+        // App Initialization
+        async function init() {
+            try {
+                if (!isCloudEnabled) {
+                    await seedInitialDataIfEmpty();
+                    updateGlobalTimestamp();
+                    renderBoard();
+                    return;
+                }
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                await seedInitialDataIfEmpty();
+
+                // Subscribe to Columns
+                onSnapshot(columnsColRef, (snapshot) => {
+                    columnsData = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                    updateGlobalTimestamp();
+                    renderBoard();
+                }, (error) => {
+                    console.error("Error en columnas:", error);
+                    showToast('Error de conexión con las columnas', true);
+                });
+
+                // Subscribe to Notes
+                onSnapshot(notesColRef, (snapshot) => {
+                    notesData = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                    updateGlobalTimestamp();
+                    renderBoard();
+                }, (error) => {
+                    console.error("Error en indicaciones:", error);
+                    showToast('Error de conexión con las indicaciones', true);
+                });
+
+            } catch (err) {
+                console.error("Error de inicialización:", err);
+                document.getElementById('loading-state').innerHTML = `
+                    <p class="text-rose-600 font-medium text-sm">No se pudo conectar con el tablero. Recarga la página.</p>
+                `;
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            init();
+        });
+    </script>
+</body>
+</html>
